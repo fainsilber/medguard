@@ -81,6 +81,30 @@ async function firstHavdalahMs(page: Page): Promise<number> {
   );
 }
 
+/**
+ * The window this device has said "Later" to, read straight from local storage. `dismiss()` saves
+ * it fire-and-forget (the sheet hides from React state at once), so a reload issued right after the
+ * click can kill that IndexedDB write before it commits — which is how this suite went red on a
+ * loaded CI runner. Waiting on this is waiting for the thing the test then claims survives.
+ */
+async function dismissedWindowId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      new Promise<string | null>((resolve, reject) => {
+        const request = indexedDB.open('MedGuardDB');
+        request.onerror = () => reject(new Error('could not open MedGuardDB'));
+        request.onsuccess = () => {
+          const get = request.result
+            .transaction('syncMeta')
+            .objectStore('syncMeta')
+            .get('reconciliationDismissedWindowId');
+          get.onerror = () => reject(new Error('could not read syncMeta'));
+          get.onsuccess = () => resolve((get.result as { value: string } | undefined)?.value ?? null);
+        };
+      }),
+  );
+}
+
 test('after Havdalah the app opens the sheet, and confirming records the dose', async ({ page }) => {
   await createHousehold(page, 'The Cohens', 'Mom');
   await addDailyMedicine(page, 'Ondansetron', '4mg');
@@ -128,6 +152,7 @@ test('"Later" puts the sheet away for this device, and it stays away', async ({ 
   });
   await page.getByRole('button', { name: 'Later' }).click();
   await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
+  await expect.poll(() => dismissedWindowId(page), { timeout: 10_000 }).not.toBeNull();
 
   // Dismissal is remembered per window, so the same device is not interrupted twice for the same
   // Shabbat — while the doses stay unreconciled and still visible on Today.
