@@ -6,7 +6,7 @@ import { getCaregiverName } from '../identity/caregiverName.js';
 import { getOrCreateDeviceId } from '../identity/deviceId.js';
 import { appLog } from '../logging/appLog.js';
 import { deviceClock, deviceIdGenerator } from '../runtime/deviceRuntime.js';
-import { ExpoSqliteDriver, createSqliteSchema } from '../store/expoSqliteDriver.js';
+import { openSharedDatabase } from '../store/expoSqliteDriver.js';
 
 const log = appLog('headless');
 
@@ -41,9 +41,11 @@ export async function runPendingActionsTask(): Promise<void> {
       return;
     }
 
-    const db = await SQLite.openDatabaseAsync('medguard.db');
-    await createSqliteSchema(db);
-    const store = new SqliteStore(new ExpoSqliteDriver(db));
+    // The same handle the app uses when it's alive in this process. Opening a private one here
+    // used to kill the app's connection once this one was garbage-collected; see
+    // openSharedDatabase.
+    const { driver } = await openSharedDatabase('medguard.db', SQLite.openDatabaseAsync);
+    const store = new SqliteStore(driver);
     const repository = new MedGuardRepository(store, {
       clock: deviceClock,
       ids: deviceIdGenerator,

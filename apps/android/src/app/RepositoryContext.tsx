@@ -8,7 +8,7 @@ import { SqliteStore } from '@medguard/store/sqlite';
 import { loadApiBaseUrlOverride } from '../api/config.js';
 import { getOrCreateDeviceId } from '../identity/deviceId.js';
 import { deviceClock, deviceIdGenerator } from '../runtime/deviceRuntime.js';
-import { ExpoSqliteDriver, createSqliteSchema } from '../store/expoSqliteDriver.js';
+import { openSharedDatabase } from '../store/expoSqliteDriver.js';
 
 /**
  * Composition root for the database and repository — the Android equivalent of
@@ -53,9 +53,9 @@ export function RepositoryProvider({
 
     (async () => {
       await loadApiBaseUrlOverride();
-      const db = await SQLite.openDatabaseAsync(dbName);
-      await createSqliteSchema(db);
-      const store = new NotifyingStore(new SqliteStore(new ExpoSqliteDriver(db)));
+      // Shared, process-lifetime handle — never open a second wrapper here; see openSharedDatabase.
+      const { driver } = await openSharedDatabase(dbName, SQLite.openDatabaseAsync);
+      const store = new NotifyingStore(new SqliteStore(driver));
       const deviceId = await getOrCreateDeviceId();
       const repository = new MedGuardRepository(store, {
         clock,
