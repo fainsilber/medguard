@@ -108,7 +108,7 @@ const sharedDatabases = new Map<string, Promise<SharedDatabase>>();
  * else still uses it, and without marking it closed. Every later call from the surviving wrapper
  * then fails with `NativeDatabase.execAsync has been rejected → java.lang.NullPointerException`,
  * forever, until the process dies. A field device hit exactly this: the headless task
- * (`alarms/headlessTask.ts`) opened its own wrapper in the app's process, finished, its wrapper
+ * (`alarms/headlessTask.ts`, now via `store/openHeadlessRepository.ts`) opened its own wrapper in the app's process, finished, its wrapper
  * was collected, and the app's sync and notification-action drain died with it.
  *
  * Sharing the driver too means the headless drain and the foreground app go through one
