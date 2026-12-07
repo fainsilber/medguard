@@ -84,3 +84,53 @@ export async function createSqliteSchema(db: SQLiteDatabase): Promise<void> {
     }
   }
 }
+
+export interface SharedDatabase {
+  db: SQLiteDatabase;
+  driver: ExpoSqliteDriver;
+}
+
+/**
+ * Every database this process has opened, kept alive for the life of the process. Never cleared
+ * on success: dropping the last reference is exactly what breaks the app (see below).
+ */
+const sharedDatabases = new Map<string, Promise<SharedDatabase>>();
+
+/**
+ * The one way this app opens its database: once per name per process, schema created, handle
+ * held forever.
+ *
+ * Why not just call `openDatabaseAsync` wherever it's needed: on Android, `expo-sqlite` hands
+ * every `openDatabaseAsync` of the same file the *same* cached native connection, but each call
+ * gets its own JS wrapper — and when any one wrapper is garbage-collected, its native release
+ * hook (`NativeDatabase.sharedObjectDidRelease` → `NativeDatabaseBinding.close()` →
+ * `HybridData.resetNative()`) destroys that shared connection without checking whether anyone
+ * else still uses it, and without marking it closed. Every later call from the surviving wrapper
+ * then fails with `NativeDatabase.execAsync has been rejected → java.lang.NullPointerException`,
+ * forever, until the process dies. A field device hit exactly this: the headless task
+ * (`alarms/headlessTask.ts`, now via `store/openHeadlessRepository.ts`) opened its own wrapper in the app's process, finished, its wrapper
+ * was collected, and the app's sync and notification-action drain died with it.
+ *
+ * Sharing the driver too means the headless drain and the foreground app go through one
+ * transaction queue, not two queues racing the same connection.
+ *
+ * `open` is injected (callers pass `SQLite.openDatabaseAsync`) so this file stays importable from
+ * Vitest, which cannot load `expo-sqlite`'s runtime.
+ */
+export function openSharedDatabase(
+  name: string,
+  open: (name: string) => Promise<SQLiteDatabase>,
+): Promise<SharedDatabase> {
+  let pending = sharedDatabases.get(name);
+  if (!pending) {
+    pending = (async () => {
+      const db = await open(name);
+      await createSqliteSchema(db);
+      return { db, driver: new ExpoSqliteDriver(db) };
+    })();
+    // A failed open must not be cached, or one transient failure would wedge every later caller.
+    pending.catch(() => sharedDatabases.delete(name));
+    sharedDatabases.set(name, pending);
+  }
+  return pending;
+}
