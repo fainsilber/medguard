@@ -120,8 +120,19 @@ export function TodayView(): React.JSX.Element {
     ['doseSnoozes'],
   );
 
+  // Belt-and-braces for medicines archived before archiving closed their schedules: such a
+  // medicine can still hold an `active` schedule row, and nobody should be prompted to give it.
+  // The alarm horizon and the server's dose alarms apply the same rule.
+  const archivedMedicineIds = useMemo(
+    () =>
+      medicines === undefined
+        ? undefined
+        : new Set(medicines.filter((medicine) => medicine.archived).map((medicine) => medicine.id)),
+    [medicines],
+  );
+
   const rows = useMemo(() => {
-    if (!schedules || !logs || !timeZone || !today || !snoozes) {
+    if (!schedules || !logs || !timeZone || !today || !snoozes || !archivedMedicineIds) {
       return undefined;
     }
 
@@ -131,14 +142,21 @@ export function TodayView(): React.JSX.Element {
       toMs: resolveLocal(timeZone, tomorrow, '00:00').instantMs,
     };
 
-    return expandSchedules(schedules, range, timeZone).map((occurrence) => {
-      const key = occurrenceKey(occurrence);
-      const log = findLogForOccurrence(logs, occurrence);
-      const snoozeState = deriveSnoozeState(snoozes, key, maxSnoozeCount);
-      const status = classifyOccurrence(occurrence.dueAt, nowMs, log?.status, snoozeState.untilMs);
-      return { occurrence, log, status, key, snoozeState };
-    });
-  }, [schedules, logs, timeZone, today, nowMs, snoozes, maxSnoozeCount]);
+    return expandSchedules(schedules, range, timeZone)
+      .filter((occurrence) => !archivedMedicineIds.has(occurrence.medicineId))
+      .map((occurrence) => {
+        const key = occurrenceKey(occurrence);
+        const log = findLogForOccurrence(logs, occurrence);
+        const snoozeState = deriveSnoozeState(snoozes, key, maxSnoozeCount);
+        const status = classifyOccurrence(
+          occurrence.dueAt,
+          nowMs,
+          log?.status,
+          snoozeState.untilMs,
+        );
+        return { occurrence, log, status, key, snoozeState };
+      });
+  }, [schedules, logs, timeZone, today, nowMs, snoozes, maxSnoozeCount, archivedMedicineIds]);
 
   const medicineNames = useMemo(() => {
     if (!medicines) return undefined;

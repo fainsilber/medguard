@@ -814,6 +814,21 @@ export function runRepositoryConformanceSuite(
         expect(await repository.allMedicines()).toHaveLength(1);
       });
 
+      it('closes the active schedule when a medicine is archived', async () => {
+        const { repository } = await freshRepository();
+        await repository.saveMedicine(makeMedicine({ asNeeded: false }), 'CREATE');
+        await repository.saveSchedule(makeSchedule(), 'CREATE');
+
+        await repository.archiveMedicine('medicine-1');
+
+        const [schedule] = await repository.schedulesForMedicine('medicine-1');
+        expect(schedule!.active).toBe(false);
+        expect(schedule!.endDate).toBe('2026-06-14');
+
+        const outboxTables = (await repository.pendingSync()).map((entry) => entry.table);
+        expect(outboxTables).toContain('schedules');
+      });
+
       it('closes the active schedule when a medicine is switched to as-needed', async () => {
         const { repository } = await freshRepository();
         await repository.saveMedicine(makeMedicine({ asNeeded: false }), 'CREATE');
