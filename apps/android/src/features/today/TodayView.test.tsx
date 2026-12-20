@@ -80,6 +80,17 @@ describe('TodayView', () => {
     expect(getByText('Nothing scheduled today.')).toBeTruthy();
   });
 
+  it('lists no doses for an archived medicine whose schedule was left active', async () => {
+    const dbName = 'today-view-archived-medicine.db';
+    await seedHouseholdSettings(dbName, { snoozeMinutes: 20 });
+    await seedMedicine(dbName, makeMedicine({ archived: true }));
+    await seedScheduleFor(dbName, makeSchedule());
+
+    const { getByText } = renderTodayView(dbName);
+
+    await waitFor(() => expect(getByText('Nothing scheduled today.')).toBeTruthy(), WAIT_OPTIONS);
+  });
+
   it('snoozes at the household’s configured length and persists it, so it survives a remount (AD5)', async () => {
     const dbName = 'today-view-snooze-persist.db';
     await seedHouseholdSettings(dbName, { snoozeMinutes: 20 });

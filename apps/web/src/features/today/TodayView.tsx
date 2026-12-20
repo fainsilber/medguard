@@ -91,8 +91,21 @@ export function TodayView() {
   const timeZone = householdSettings?.timeZone;
   const today = timeZone ? formatLocalDate(timeZone, nowMs) : undefined;
 
+  // Belt-and-braces for medicines archived before archiving closed their schedules: such a
+  // medicine can still hold an `active` schedule row, and nobody should be prompted to give it.
+  // The server's dose alarms apply the same rule.
+  const archivedMedicineIds = useLiveQuery(
+    async () =>
+      new Set(
+        (await db.medicines.filter((medicine) => medicine.archived).toArray()).map(
+          (medicine) => medicine.id,
+        ),
+      ),
+    [db],
+  );
+
   const rows = useMemo(() => {
-    if (!schedules || !logs || !timeZone || !today) {
+    if (!schedules || !logs || !timeZone || !today || !archivedMedicineIds) {
       return undefined;
     }
 
@@ -102,17 +115,26 @@ export function TodayView() {
       toMs: resolveLocal(timeZone, tomorrow, '00:00').instantMs,
     };
 
-    return expandSchedules(schedules, range, timeZone).map((occurrence) => {
-      const key = occurrenceKey(occurrence);
-      const log = findLogForOccurrence(logs, occurrence);
-      const status = classifyOccurrence(occurrence.dueAt, nowMs, log?.status, snoozedUntil.get(key));
-      return { occurrence, log, status, key };
-    });
-  }, [schedules, logs, timeZone, today, nowMs, snoozedUntil]);
+    return expandSchedules(schedules, range, timeZone)
+      .filter((occurrence) => !archivedMedicineIds.has(occurrence.medicineId))
+      .map((occurrence) => {
+        const key = occurrenceKey(occurrence);
+        const log = findLogForOccurrence(logs, occurrence);
+        const status = classifyOccurrence(
+          occurrence.dueAt,
+          nowMs,
+          log?.status,
+          snoozedUntil.get(key),
+        );
+        return { occurrence, log, status, key };
+      });
+  }, [schedules, logs, timeZone, today, nowMs, snoozedUntil, archivedMedicineIds]);
 
   const medicineNames = useLiveQuery(async () => {
     const medicines = await db.medicines.toArray();
-    return new Map(medicines.map((medicine) => [medicine.id, `${medicine.name} ${medicine.strength}`]));
+    return new Map(
+      medicines.map((medicine) => [medicine.id, `${medicine.name} ${medicine.strength}`]),
+    );
   }, [db]);
 
   const handleTaken = async (occurrence: Occurrence, key: string, actualTimeIso?: string) => {
@@ -216,7 +238,9 @@ export function TodayView() {
 
         return (
           <section key={status} className="flex flex-col gap-2">
-            <h3 className={`text-xs font-semibold uppercase tracking-wide ${STATUS_HEADING_CLASS[status]}`}>
+            <h3
+              className={`text-xs font-semibold uppercase tracking-wide ${STATUS_HEADING_CLASS[status]}`}
+            >
               {STATUS_LABEL[status]}
             </h3>
             <ul className="flex flex-col gap-2">
@@ -294,7 +318,9 @@ export function TodayView() {
                       nowMs={nowMs}
                       timeZone={timeZone!}
                       saving={busyKey === key}
-                      onConfirm={(actualTimeIso) => void handleTaken(occurrence, key, actualTimeIso)}
+                      onConfirm={(actualTimeIso) =>
+                        void handleTaken(occurrence, key, actualTimeIso)
+                      }
                       onCancel={() => setPromptingKey(null)}
                     />
                   )}

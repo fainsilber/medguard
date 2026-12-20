@@ -361,21 +361,23 @@ export class MedGuardRepository {
   // -------------------------------------------------------------------------
 
   /**
-   * Saving a medicine as as-needed also closes any schedule still active for it. Without this, a
-   * medicine switched from scheduled to as-needed keeps producing occurrences from its old
-   * schedule forever — `asNeeded` alone doesn't stop `expandSchedules` from a schedule row that's
-   * still `active: true`. Mirrors the "Stop" action `ScheduleList` already offers, just applied
-   * automatically at the point a caregiver declares the medicine as-needed instead of requiring a
-   * separate manual step.
+   * Saving a medicine as as-needed — or as archived — also closes any schedule still active for
+   * it. Without this, the medicine keeps producing occurrences from its old schedule forever:
+   * neither `asNeeded` nor `archived` stops `expandSchedules` from a schedule row that's still
+   * `active: true`, so the Today view kept listing an archived medicine's doses as due. Mirrors
+   * the "Stop" action `ScheduleList` already offers, just applied automatically at the point a
+   * caregiver declares the medicine as-needed or archives it instead of requiring a separate
+   * manual step.
    */
   async saveMedicine(medicine: Medicine, action: SyncAction = 'UPDATE'): Promise<void> {
     const stamped = this.stamp(medicine);
 
-    const activeSchedules = medicine.asNeeded
-      ? (await this.schedulesForMedicine(medicine.id)).filter((schedule) => schedule.active)
-      : [];
+    const activeSchedules =
+      medicine.asNeeded || medicine.archived
+        ? (await this.schedulesForMedicine(medicine.id)).filter((schedule) => schedule.active)
+        : [];
     const closedSchedules =
-      activeSchedules.length > 0 ? await this.closeSchedulesForAsNeeded(activeSchedules) : [];
+      activeSchedules.length > 0 ? await this.closeSchedulesFromToday(activeSchedules) : [];
 
     await this.store.transaction(['medicines', 'schedules', 'syncOutbox'], async (tx) => {
       await tx.put('medicines', stamped);
@@ -387,7 +389,7 @@ export class MedGuardRepository {
     });
   }
 
-  private async closeSchedulesForAsNeeded(schedules: Schedule[]): Promise<Schedule[]> {
+  private async closeSchedulesFromToday(schedules: Schedule[]): Promise<Schedule[]> {
     const settings = await this.getHouseholdSettings();
     const today = formatLocalDate(settings?.timeZone ?? 'UTC', this.context.clock.nowMs());
     return schedules.map((schedule) =>

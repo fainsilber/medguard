@@ -37,10 +37,12 @@ export function MedicineList({
 
   // Fetched unfiltered for the same reason `TodayView`/`InventoryScreen` are: `useLiveQuery` only
   // re-runs on a table write, not when `filterPatientId` changes, so the patient filter is applied
-  // below in a plain `useMemo` instead.
+  // below in a plain `useMemo` instead. `showArchived` *does* change which query runs, so it goes
+  // in `deps` — without it, ticking "Show archived" re-rendered with the cached active-only list.
   const allMedicines = useLiveQuery(
     () => (showArchived ? repository.allMedicines() : repository.activeMedicines()),
     ['medicines'],
+    [showArchived],
   );
   const assignments = useLiveQuery<MedicinePatient[]>(
     () => repository.allMedicinePatients(),
